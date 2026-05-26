@@ -1,0 +1,32 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #0a0f1e;
+  color: #f9fafb;
+  min-height: 100dvh;
+  overscroll-behavior: none;
+}
+
+#root {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+/* Hide scrollbars on horizontal scroll containers */
+::-webkit-scrollbar { height: 4px; width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 99px; }
+
+/* Smooth tap on mobile */
+button { -webkit-tap-highlight-color: transparent; }
