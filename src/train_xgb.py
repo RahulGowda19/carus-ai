@@ -1,7 +1,9 @@
 """
-Train an XGBoost classifier on the preprocessed sequences.
-Run: python src/train_xgb.py
-Takes ~30 seconds on CPU.
+Train an XGBoost classifier on the preprocessed sequences for a given symbol.
+Run:
+  python src/train_xgb.py              # default: XAUUSD
+  python src/train_xgb.py NIFTY50
+  python src/train_xgb.py --all
 """
 
 import numpy as np
@@ -9,35 +11,36 @@ import joblib
 import os
 import json
 import sys
-sys.path.append(os.path.dirname(__file__))
+
+sys.path.insert(0, os.path.dirname(__file__))
 
 from xgboost import XGBClassifier
 from sklearn.metrics import classification_report, accuracy_score
-from xgb_model import extract_features, XGB_PATH
+from xgb_model import extract_features
+import symbols as sym
 
 
-def train_xgb():
-    print("Loading processed data...")
-    X_train = np.load("processed_data/X_train.npy")
-    y_train = np.load("processed_data/y_train.npy")
-    X_val   = np.load("processed_data/X_val.npy")
-    y_val   = np.load("processed_data/y_val.npy")
-    X_test  = np.load("processed_data/X_test.npy")
-    y_test  = np.load("processed_data/y_test.npy")
+def train_xgb(symbol_key: str = None):
+    s = sym.get(symbol_key or sym.DEFAULT_SYMBOL)
+    print(f"[{s.display}] Loading processed data...")
+    X_train = np.load(s.npy("X_train"))
+    y_train = np.load(s.npy("y_train"))
+    X_val   = np.load(s.npy("X_val"))
+    y_val   = np.load(s.npy("y_val"))
+    X_test  = np.load(s.npy("X_test"))
+    y_test  = np.load(s.npy("y_test"))
 
-    print(f"Sequences : train={len(X_train)}  val={len(X_val)}  test={len(X_test)}")
+    print(f"[{s.display}] Sequences : train={len(X_train)}  val={len(X_val)}  test={len(X_test)}")
 
-    # Flatten sequences to tabular feature vectors
     X_tr = extract_features(X_train)
     X_vl = extract_features(X_val)
     X_te = extract_features(X_test)
-    print(f"XGB features per sample: {X_tr.shape[1]}")
+    print(f"[{s.display}] XGB features per sample: {X_tr.shape[1]}")
 
-    # Class weight via scale_pos_weight (XGBoost's equivalent)
     n_down = int((y_train == 0).sum())
     n_up   = int((y_train == 1).sum())
-    spw    = n_down / n_up
-    print(f"Label balance: DOWN={n_down}  UP={n_up}  scale_pos_weight={spw:.3f}")
+    spw    = n_down / max(n_up, 1)
+    print(f"[{s.display}] Label balance: DOWN={n_down}  UP={n_up}  scale_pos_weight={spw:.3f}")
 
     model = XGBClassifier(
         n_estimators=1000,
@@ -55,42 +58,46 @@ def train_xgb():
         verbosity=0,
     )
 
-    print("Training XGBoost...")
+    print(f"[{s.display}] Training XGBoost...")
     model.fit(
         X_tr, y_train,
         eval_set=[(X_vl, y_val)],
         verbose=100,
     )
 
-    print(f"\nBest iteration: {model.best_iteration}")
+    print(f"[{s.display}] Best iteration: {model.best_iteration}")
 
-    # Validation metrics
     y_val_pred = model.predict(X_vl)
     val_acc    = accuracy_score(y_val, y_val_pred)
-    print(f"\nVal accuracy : {val_acc:.4f}")
+    print(f"[{s.display}] Val accuracy : {val_acc:.4f}")
     print(classification_report(y_val, y_val_pred, target_names=["DOWN", "UP"]))
 
-    # Test metrics
     y_te_pred = model.predict(X_te)
     test_acc  = accuracy_score(y_test, y_te_pred)
-    print(f"Test accuracy: {test_acc:.4f}")
+    print(f"[{s.display}] Test accuracy: {test_acc:.4f}")
     print(classification_report(y_test, y_te_pred, target_names=["DOWN", "UP"]))
 
-    # Save
-    os.makedirs("models", exist_ok=True)
-    joblib.dump(model, XGB_PATH)
-    print(f"\nModel saved → {XGB_PATH}")
+    os.makedirs(s.models_dir, exist_ok=True)
+    joblib.dump(model, s.xgb_path)
+    print(f"[{s.display}] Model saved → {s.xgb_path}")
 
+    results_dir = os.path.join("results", s.key)
+    os.makedirs(results_dir, exist_ok=True)
     results = {
-        "val_accuracy":  val_acc,
-        "test_accuracy": test_acc,
+        "val_accuracy":   val_acc,
+        "test_accuracy":  test_acc,
         "best_iteration": int(model.best_iteration),
-        "n_features": X_tr.shape[1],
+        "n_features":     X_tr.shape[1],
     }
-    with open("results/xgb_metrics.json", "w") as f:
+    with open(os.path.join(results_dir, "xgb_metrics.json"), "w") as f:
         json.dump(results, f, indent=2)
-    print("Metrics saved → results/xgb_metrics.json")
+    print(f"[{s.display}] Metrics → {results_dir}/xgb_metrics.json")
 
 
 if __name__ == "__main__":
-    train_xgb()
+    args = sys.argv[1:]
+    targets = (sym.keys() if "--all" in args
+               else [args[0].upper()] if args
+               else [sym.DEFAULT_SYMBOL])
+    for k in targets:
+        train_xgb(k)

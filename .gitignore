@@ -10,3 +10,7 @@ data/
 processed_data/
 results/
 models/
+node_modules/
+**/node_modules/
+dist/
+build/

@@ -1,46 +1,28 @@
 """
-Real-time financial news feed for gold / macro markets.
+Real-time financial news feed (multi-symbol).
 
 Fetches headlines from free public RSS feeds in a background thread.
-No API key required. The latest headlines are stored in a thread-safe
-deque and consumed by the LLM sentiment pipeline.
+No API key required.  Feeds and keywords are pulled from the symbol
+registry (src/symbols.py) so adding a new market is a registry change,
+not a code change here.
 
-Sources (all free, no API key):
-  - Yahoo Finance gold futures (GC=F)
-  - MarketWatch commodities
-  - Reuters business (public RSS)
-  - Kitco gold news
-  - CNBC economy
+Each NewsFeed instance is locked to one symbol.  Different symbols use
+disjoint feeds + keyword filters; the app keeps a per-symbol cache.
 """
 
 import feedparser
 import threading
 import time
 import logging
+import os
+import sys
 from collections import deque
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(__file__))
+import symbols as sym
+
 log = logging.getLogger(__name__)
-
-RSS_FEEDS = {
-    "yahoo_gold":    "https://feeds.finance.yahoo.com/rss/2.0/headline?s=GC%3DF&region=US&lang=en-US",
-    "yahoo_silver":  "https://feeds.finance.yahoo.com/rss/2.0/headline?s=SI%3DF&region=US&lang=en-US",
-    "marketwatch":   "https://feeds.content.dowjones.io/public/rss/mw_topstories",
-    "reuters_biz":   "https://feeds.reuters.com/reuters/businessNews",
-    "kitco":         "https://www.kitco.com/rss/",
-    "cnbc_economy":  "https://feeds.nbcnews.com/nbcnews/public/economy",
-    "investing_com": "https://www.investing.com/rss/news_25.rss",
-}
-
-# Gold / macro keywords to filter relevant headlines.
-KEYWORDS = {
-    "gold", "xau", "gc=f", "bullion", "precious metal",
-    "fed", "federal reserve", "interest rate", "inflation", "cpi",
-    "dollar", "usd", "dxy", "treasury", "yield",
-    "safe haven", "risk off", "risk on", "geopolit",
-    "war", "conflict", "sanction", "oil", "commodity",
-    "powell", "fomc", "boj", "ecb", "central bank",
-}
 
 
 class NewsItem:
@@ -62,41 +44,44 @@ class NewsItem:
 
 class NewsFeed:
     """
-    Runs a background thread that polls RSS feeds every `poll_s` seconds.
-    Thread-safe. Call `.latest(n)` to get the most recent n headlines.
+    Runs a background thread that polls a symbol's RSS feeds every `poll_s`
+    seconds.  Thread-safe.  Call `.latest(n)` to get the most recent n items.
     """
 
-    def __init__(self, poll_s=60, max_items=200):
+    def __init__(self, symbol_key: str, poll_s: int = 60, max_items: int = 200):
+        self.symbol = sym.get(symbol_key)
         self._items: deque[NewsItem] = deque(maxlen=max_items)
         self._seen: set = set()
         self._lock = threading.Lock()
         self._poll_s = poll_s
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread = threading.Thread(target=self._run, daemon=True,
+                                        name=f"NewsFeed-{self.symbol.key}")
         self._running = False
 
     def start(self):
         self._running = True
         self._thread.start()
-        log.info("NewsFeed started — polling every %ds", self._poll_s)
+        log.info("NewsFeed[%s] started — polling every %ds",
+                 self.symbol.key, self._poll_s)
 
     def stop(self):
         self._running = False
 
-    def latest(self, n=10) -> list[NewsItem]:
+    def latest(self, n: int = 10):
         with self._lock:
             items = list(self._items)
         return items[-n:]
 
-    def all_text(self, n=10) -> str:
+    def all_text(self, n: int = 10) -> str:
         return "\n".join(it.text() for it in self.latest(n))
 
     def _is_relevant(self, title: str, summary: str) -> bool:
         combined = (title + " " + summary).lower()
-        return any(kw in combined for kw in KEYWORDS)
+        return any(kw in combined for kw in self.symbol.news_keywords)
 
     def _fetch_once(self):
         new_count = 0
-        for source, url in RSS_FEEDS.items():
+        for source, url in self.symbol.news_feeds.items():
             try:
                 feed = feedparser.parse(url)
                 for entry in feed.entries[:10]:
@@ -117,37 +102,41 @@ class NewsFeed:
                         self._items.append(item)
                     new_count += 1
             except Exception as e:
-                log.debug("RSS error %s: %s", source, e)
+                log.debug("RSS error %s/%s: %s", self.symbol.key, source, e)
         if new_count:
-            log.info("NewsFeed: +%d new items", new_count)
+            log.info("NewsFeed[%s]: +%d new items", self.symbol.key, new_count)
 
     def _run(self):
         while self._running:
             try:
                 self._fetch_once()
             except Exception as e:
-                log.warning("NewsFeed poll error: %s", e)
+                log.warning("NewsFeed[%s] poll error: %s", self.symbol.key, e)
             time.sleep(self._poll_s)
 
 
-# Module-level singleton — import and call .start() once.
-_feed: NewsFeed | None = None
+# Module-level cache — one feed per symbol.
+_feeds: dict[str, NewsFeed] = {}
+_feeds_lock = threading.Lock()
 
 
-def get_feed(poll_s=60) -> NewsFeed:
-    global _feed
-    if _feed is None:
-        _feed = NewsFeed(poll_s=poll_s)
-        _feed.start()
-    return _feed
+def get_feed(poll_s: int = 60, symbol_key: str = None) -> NewsFeed:
+    """Get-or-create the singleton NewsFeed for `symbol_key`."""
+    key = (symbol_key or sym.DEFAULT_SYMBOL).upper()
+    with _feeds_lock:
+        if key not in _feeds:
+            _feeds[key] = NewsFeed(symbol_key=key, poll_s=poll_s)
+            _feeds[key].start()
+        return _feeds[key]
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    feed = NewsFeed(poll_s=30)
+    target = (sys.argv[1].upper() if len(sys.argv) > 1 else sym.DEFAULT_SYMBOL)
+    feed = NewsFeed(symbol_key=target, poll_s=30)
     feed.start()
     time.sleep(35)
     items = feed.latest(20)
-    print(f"\n{len(items)} relevant news items:\n")
+    print(f"\n[{target}] {len(items)} relevant news items:\n")
     for it in items:
         print(f"  {it.published:%Y-%m-%d %H:%M}  [{it.source}]  {it.title}")

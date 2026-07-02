@@ -1,8 +1,8 @@
 """
-XGBoost model wrapper for XAUUSD direction classification.
+XGBoost model wrapper for direction classification (multi-symbol).
 
 Why XGBoost instead of CNN-LSTM:
-  - Only 4,500 training samples — too few for LSTM to generalise
+  - Only ~4,500 training samples — too few for LSTM to generalise
   - Tabular features (RSI, ADX, OB flags…) suit tree models naturally
   - XGBoost handles class imbalance via scale_pos_weight
   - Training takes seconds, not hours
@@ -48,10 +48,12 @@ class XGBWrapper:
               f"max_depth={m.max_depth}  lr={m.learning_rate}")
 
 
-def load_xgb_model(path="models/xgb_model.pkl") -> XGBWrapper:
+def load_xgb_model(path: str) -> XGBWrapper:
     model = joblib.load(path)
     return XGBWrapper(model)
 
 
+# Legacy paths kept only for tests / one-off scripts that import them.
+# Production code uses symbols.Symbol.xgb_path / keras_best_path instead.
 XGB_PATH   = "models/xgb_model.pkl"
 KERAS_PATH = "models/best_model.keras"

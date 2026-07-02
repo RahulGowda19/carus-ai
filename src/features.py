@@ -96,12 +96,6 @@ def add_features(df):
     low = df["low"].values
     volume = df["volume"].values
     
-    df["returns"] = np.empty(len(df))
-    df["log_returns"] = np.empty(len(df))
-    for i in range(1, len(df)):
-        df["returns"].iloc[i] = (close[i] - close[i-1]) / close[i-1]
-        df["log_returns"].iloc[i] = np.log(close[i] / close[i-1])
-    
     hl_range = high - low
     body_size = np.abs(close - open_arr)
     upper_wick = high - np.maximum(open_arr, close)
@@ -223,11 +217,23 @@ def add_features(df):
 
 
 if __name__ == "__main__":
-    try:
-        df = pd.read_csv("data/xauusd_h1.csv")
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(__file__))
+    import symbols as _sym
+    args = _sys.argv[1:]
+    targets = (_sym.keys() if "--all" in args
+               else [args[0].upper()] if args
+               else [_sym.DEFAULT_SYMBOL])
+    for _k in targets:
+        s = _sym.get(_k)
+        raw_path = s.raw_csv("h1")
+        out_path = s.features_csv()
+        try:
+            df = pd.read_csv(raw_path)
+        except FileNotFoundError:
+            print(f"[{s.display}] raw file not found: {raw_path} — run data_pipeline.py first.")
+            continue
         df_feat = add_features(df)
-        df_feat.to_csv("data/xauusd_h1_features.csv", index=False)
-        print(f"Features added. Shape: {df_feat.shape}")
-        print(f"Total features: {len(FEATURE_COLS)}")
-    except FileNotFoundError:
-        print("Data file not found.")
+        df_feat.to_csv(out_path, index=False)
+        print(f"[{s.display}] features added. shape={df_feat.shape}  → {out_path}")
+        print(f"           total features: {len(FEATURE_COLS)}")

@@ -5,30 +5,32 @@ import matplotlib.pyplot as plt
 import os
 import json
 import sys
-sys.path.append(os.path.dirname(__file__))
+
+sys.path.insert(0, os.path.dirname(__file__))
 from model import build_model
+import symbols as sym
 
 
-def train():
-    print("Loading processed data...")
-    X_train = np.load("processed_data/X_train.npy")
-    y_train = np.load("processed_data/y_train.npy")
-    X_val   = np.load("processed_data/X_val.npy")
-    y_val   = np.load("processed_data/y_val.npy")
+def train(symbol_key: str = None):
+    s = sym.get(symbol_key or sym.DEFAULT_SYMBOL)
+    print(f"[{s.display}] Loading processed data...")
+    X_train = np.load(s.npy("X_train"))
+    y_train = np.load(s.npy("y_train"))
+    X_val   = np.load(s.npy("X_val"))
+    y_val   = np.load(s.npy("y_val"))
 
-    print(f"X_train shape : {X_train.shape}")
+    print(f"[{s.display}] X_train shape : {X_train.shape}")
     vals, counts = np.unique(y_train, return_counts=True)
     label_dist = dict(zip(vals.tolist(), counts.tolist()))
-    print(f"Label balance : {label_dist}")
+    print(f"[{s.display}] Label balance : {label_dist}")
 
-    # Class weights — force model to learn minority class (DOWN)
     n_total = len(y_train)
     n_classes = 2
     class_weight = {
         int(v): float(n_total / (n_classes * c))
         for v, c in zip(vals, counts)
     }
-    print(f"Class weights : {class_weight}")
+    print(f"[{s.display}] Class weights : {class_weight}")
 
     input_shape = (X_train.shape[1], X_train.shape[2])
     model = build_model(input_shape, num_classes=2)
@@ -40,17 +42,17 @@ def train():
     )
     model.summary()
 
-    os.makedirs("models", exist_ok=True)
+    os.makedirs(s.models_dir, exist_ok=True)
     callbacks = [
         EarlyStopping(monitor="val_loss", patience=30,
                       restore_best_weights=True, verbose=1),
         ReduceLROnPlateau(monitor="val_loss", factor=0.5,
                           patience=10, min_lr=1e-6, verbose=1),
-        ModelCheckpoint("models/best_model.keras", monitor="val_loss",
+        ModelCheckpoint(s.keras_best_path, monitor="val_loss",
                         save_best_only=True, verbose=0),
     ]
 
-    print("Starting training (binary: DOWN=0 / UP=1, cross-entropy + class weights)...")
+    print(f"[{s.display}] Starting training (binary DOWN/UP, cross-entropy + class weights)...")
     history = model.fit(
         X_train, y_train,
         validation_data=(X_val, y_val),
@@ -61,27 +63,34 @@ def train():
         verbose=1,
     )
 
-    model.save("models/final_model.keras")
-    print("Model saved to models/")
+    model.save(s.keras_final_path)
+    print(f"[{s.display}] Model saved to {s.models_dir}/")
 
     # Plots
     plt.figure(figsize=(12, 4))
     plt.subplot(1, 2, 1)
     plt.plot(history.history["loss"],     label="Train Loss")
     plt.plot(history.history["val_loss"], label="Val Loss")
-    plt.title("Loss"); plt.legend()
+    plt.title(f"{s.display} Loss"); plt.legend()
     plt.subplot(1, 2, 2)
     plt.plot(history.history["accuracy"],     label="Train Acc")
     plt.plot(history.history["val_accuracy"], label="Val Acc")
-    plt.title("Accuracy"); plt.legend()
-    os.makedirs("results", exist_ok=True)
-    plt.savefig("results/training_history.png")
-    print("Training history saved to results/training_history.png")
+    plt.title(f"{s.display} Accuracy"); plt.legend()
+    results_dir = os.path.join("results", s.key)
+    os.makedirs(results_dir, exist_ok=True)
+    plt.savefig(os.path.join(results_dir, "training_history.png"))
+    plt.close()
+    print(f"[{s.display}] Training history → {results_dir}/training_history.png")
 
-    with open("results/history.json", "w") as f:
+    with open(os.path.join(results_dir, "history.json"), "w") as f:
         json.dump({k: [float(v) for v in vs]
                    for k, vs in history.history.items()}, f)
 
 
 if __name__ == "__main__":
-    train()
+    args = sys.argv[1:]
+    targets = (sym.keys() if "--all" in args
+               else [args[0].upper()] if args
+               else [sym.DEFAULT_SYMBOL])
+    for k in targets:
+        train(k)
