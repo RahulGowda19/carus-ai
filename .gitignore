@@ -5,11 +5,7 @@ __pycache__/
 .claude/
 .qodo/
 *.log
-logs/
-data/
 processed_data/
-results/
-models/
 node_modules/
 **/node_modules/
 dist/

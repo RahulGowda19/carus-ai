@@ -1,0 +1,8 @@
+{
+  "val_accuracy": 0.5052860389289596,
+  "test_accuracy": 0.5112818996945512,
+  "best_iteration": 38,
+  "n_features": 352,
+  "n_train": 47212,
+  "basket_size": 54
+}

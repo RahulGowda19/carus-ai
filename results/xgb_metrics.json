@@ -1,0 +1,6 @@
+{
+  "val_accuracy": 0.4948665297741273,
+  "test_accuracy": 0.4928131416837782,
+  "best_iteration": 21,
+  "n_features": 352
+}
