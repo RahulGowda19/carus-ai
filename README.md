@@ -1,4 +1,4 @@
-# Universal Market Predictor (LLM-Graph Architecture)
+### Market Predictor (LLM-Graph Architecture)
 
 A next-generation artificial intelligence model designed to predict the entire global financial ecosystem—spanning Stocks, Forex, and Crypto—simultaneously. 
 
