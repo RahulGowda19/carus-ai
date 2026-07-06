@@ -1,0 +1,84 @@
+// market.proto — gRPC contract between Go Gateway and Python FastAPI layer.
+//
+// Generate Go stubs:
+//   protoc --go_out=. --go-grpc_out=. proto/market.proto
+//
+// Python stubs (for future consumer):
+//   python -m grpc_tools.protoc -Iproto --python_out=. --grpc_python_out=. proto/market.proto
+
+syntax = "proto3";
+
+package market;
+option go_package = "github.com/carusai/gateway/proto";
+
+// ── Tick data (from exchange WebSocket / REST feed) ────────────────────────
+
+message TickData {
+  string  symbol      = 1;   // e.g. "XAUUSD", "BTC/USDT"
+  string  exchange    = 2;   // e.g. "binance", "oanda", "yfinance"
+  double  price       = 3;
+  double  bid         = 4;
+  double  ask         = 5;
+  double  volume      = 6;
+  int64   timestamp   = 7;   // Unix millis UTC
+}
+
+// ── OHLCV bar ──────────────────────────────────────────────────────────────
+
+message OHLCVBar {
+  string  symbol    = 1;
+  string  timeframe = 2;   // "1h", "15m" etc.
+  int64   time      = 3;   // Unix millis UTC (bar open time)
+  double  open      = 4;
+  double  high      = 5;
+  double  low       = 6;
+  double  close     = 7;
+  double  volume    = 8;
+}
+
+// ── News item ──────────────────────────────────────────────────────────────
+
+message NewsItem {
+  string  source      = 1;
+  string  title       = 2;
+  string  url         = 3;
+  string  summary     = 4;
+  int64   published   = 5;  // Unix millis UTC
+  repeated string symbols = 6;  // relevant symbol keys
+}
+
+// ── Signal request / response (gateway → Python inference) ────────────────
+
+message SignalRequest {
+  string symbol     = 1;
+  string timeframe  = 2;
+  int32  forecast_n = 3;
+}
+
+message SignalResponse {
+  string symbol        = 1;
+  string direction     = 2;  // "UP" | "DOWN"
+  double confidence    = 3;
+  double edge          = 4;
+  string rationale     = 5;
+  string pred_id       = 6;
+  string timestamp_utc = 7;
+}
+
+// ── Services ────────────────────────────────────────────────────────────────
+
+// MarketFeed: streams tick and bar data to consumers.
+service MarketFeed {
+  rpc StreamTicks (TickRequest) returns (stream TickData);
+  rpc StreamBars  (BarRequest)  returns (stream OHLCVBar);
+  rpc StreamNews  (NewsRequest) returns (stream NewsItem);
+}
+
+message TickRequest { string symbol = 1; }
+message BarRequest  { string symbol = 1; string timeframe = 2; }
+message NewsRequest { repeated string symbols = 1; }
+
+// InferenceProxy: thin gRPC proxy that calls the Python FastAPI /signal endpoint.
+service InferenceProxy {
+  rpc GetSignal (SignalRequest) returns (SignalResponse);
+}
