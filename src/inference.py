@@ -34,6 +34,7 @@ from xgb_model import load_xgb_model, XGB_PATH, KERAS_PATH
 from stat_forecast import get_forecaster
 CLASSES = ["DOWN", "UP"]
 from self_trainer import get_logger, get_trainer
+import symbols as sym
 
 
 logging.basicConfig(
@@ -42,7 +43,7 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
-SYMBOL    = "GC=F"
+SYMBOL_KEY = "XAUUSD"
 WINDOW    = 60
 REFRESH_S = 60
 CHART_N   = 30    # history candles shown left of the now-line
@@ -90,7 +91,7 @@ def fetch_raw(symbol, interval, period):
 
 def fetch_tf(tf_key: str):
     cfg = TF_CONFIG[tf_key]
-    return fetch_raw(SYMBOL, cfg["interval"], cfg["period"])
+    return fetch_raw(sym.get(SYMBOL_KEY).ticker, cfg["interval"], cfg["period"])
 
 
 # ---------------------------------------------------------------------------
@@ -101,14 +102,14 @@ _model = _scaler = None
 def load_artifacts():
     global _model, _scaler
     if _model is None:
-        if os.path.exists(XGB_PATH):
-            _model = load_xgb_model(XGB_PATH)
-            print(f"Loaded XGBoost model ({XGB_PATH})")
+        if os.path.exists(sym.get(SYMBOL_KEY).xgb_path):
+            _model = load_xgb_model(sym.get(SYMBOL_KEY).xgb_path)
+            print(f"Loaded XGBoost model ({sym.get(SYMBOL_KEY).xgb_path})")
         else:
-            _model = tf.keras.models.load_model(KERAS_PATH, compile=False)
-            print(f"Loaded Keras model ({KERAS_PATH})")
-        _scaler = joblib.load("processed_data/scaler.pkl")
-        with open("processed_data/features.txt") as f:
+            _model = tf.keras.models.load_model(sym.get(SYMBOL_KEY).keras_best_path, compile=False)
+            print(f"Loaded Keras model ({sym.get(SYMBOL_KEY).keras_best_path})")
+        _scaler = joblib.load(sym.get(SYMBOL_KEY).scaler_path)
+        with open(sym.get(SYMBOL_KEY).features_txt) as f:
             saved = f.read().splitlines()
         if saved != FEATURE_COLS:
             raise RuntimeError(
